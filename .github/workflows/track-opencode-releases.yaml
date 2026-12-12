@@ -305,6 +305,57 @@ jobs:
           ref: ${{ needs.bump.outputs.sha }}
 
       - name: Build image
+        id: build_try1
+        # Transient ghcr.io errors (e.g. login EOF) must not lose the release.
+        continue-on-error: true
+        uses: home-assistant/builder/actions/build-image@2026.09.0
+        with:
+          arch: ${{ matrix.arch }}
+          container-registry-password: ${{ secrets.GITHUB_TOKEN }}
+          image: ${{ matrix.image }}
+          image-tags: |
+            ${{ needs.check.outputs.addon_version }}
+            latest
+          labels: |
+            io.hass.type=app
+            io.hass.name=T3 Code
+            io.hass.description=AI-assisted coding terminal, T3 Code server with mobile companion app pairing, and T3 Connect remote access
+            io.hass.url=https://github.com/marcohald/t3-ha-app
+          push: "true"
+          version: ${{ needs.check.outputs.addon_version }}
+
+      - name: Wait before retry 2/3 (Build image)
+        if: steps.build_try1.outcome == 'failure'
+        run: sleep 30
+
+      - name: Build image (attempt 2/3)
+        id: build_try2
+        if: steps.build_try1.outcome == 'failure'
+        # Transient ghcr.io errors (e.g. login EOF) must not lose the release.
+        continue-on-error: true
+        uses: home-assistant/builder/actions/build-image@2026.09.0
+        with:
+          arch: ${{ matrix.arch }}
+          container-registry-password: ${{ secrets.GITHUB_TOKEN }}
+          image: ${{ matrix.image }}
+          image-tags: |
+            ${{ needs.check.outputs.addon_version }}
+            latest
+          labels: |
+            io.hass.type=app
+            io.hass.name=T3 Code
+            io.hass.description=AI-assisted coding terminal, T3 Code server with mobile companion app pairing, and T3 Connect remote access
+            io.hass.url=https://github.com/marcohald/t3-ha-app
+          push: "true"
+          version: ${{ needs.check.outputs.addon_version }}
+
+      - name: Wait before retry 3/3 (Build image)
+        if: steps.build_try2.outcome == 'failure'
+        run: sleep 90
+
+      - name: Build image (attempt 3/3)
+        id: build_try3
+        if: steps.build_try2.outcome == 'failure'
         uses: home-assistant/builder/actions/build-image@2026.09.0
         with:
           arch: ${{ matrix.arch }}
@@ -331,6 +382,45 @@ jobs:
       packages: write
     steps:
       - name: Publish multi-arch manifest
+        id: manifest_try1
+        # Transient ghcr.io errors (e.g. login EOF) must not lose the release.
+        continue-on-error: true
+        uses: home-assistant/builder/actions/publish-multi-arch-manifest@2026.09.0
+        with:
+          architectures: ${{ env.ARCHITECTURES }}
+          container-registry-password: ${{ secrets.GITHUB_TOKEN }}
+          image-name: ${{ env.IMAGE_NAME }}
+          image-tags: |
+            ${{ needs.check.outputs.addon_version }}
+            latest
+          registry-prefix: ${{ env.REGISTRY_PREFIX }}
+
+      - name: Wait before retry 2/3 (Publish multi-arch manifest)
+        if: steps.manifest_try1.outcome == 'failure'
+        run: sleep 30
+
+      - name: Publish multi-arch manifest (attempt 2/3)
+        id: manifest_try2
+        if: steps.manifest_try1.outcome == 'failure'
+        # Transient ghcr.io errors (e.g. login EOF) must not lose the release.
+        continue-on-error: true
+        uses: home-assistant/builder/actions/publish-multi-arch-manifest@2026.09.0
+        with:
+          architectures: ${{ env.ARCHITECTURES }}
+          container-registry-password: ${{ secrets.GITHUB_TOKEN }}
+          image-name: ${{ env.IMAGE_NAME }}
+          image-tags: |
+            ${{ needs.check.outputs.addon_version }}
+            latest
+          registry-prefix: ${{ env.REGISTRY_PREFIX }}
+
+      - name: Wait before retry 3/3 (Publish multi-arch manifest)
+        if: steps.manifest_try2.outcome == 'failure'
+        run: sleep 90
+
+      - name: Publish multi-arch manifest (attempt 3/3)
+        id: manifest_try3
+        if: steps.manifest_try2.outcome == 'failure'
         uses: home-assistant/builder/actions/publish-multi-arch-manifest@2026.09.0
         with:
           architectures: ${{ env.ARCHITECTURES }}
@@ -358,7 +448,12 @@ jobs:
           ACTOR: ${{ github.actor }}
         run: |
           set -euo pipefail
-          printf '%s' "${TOKEN}" | docker login "${REGISTRY}" -u "${ACTOR}" --password-stdin >/dev/null
+          for login_try in 1 2 3; do
+            if printf '%s' "${TOKEN}" | docker login "${REGISTRY}" -u "${ACTOR}" --password-stdin >/dev/null; then break; fi
+            [ "${login_try}" -lt 3 ] || { echo "::error::docker login failed 3 times"; exit 1; }
+            echo "docker login failed, retrying in $((login_try * 30))s"
+            sleep $((login_try * 30))
+          done
           for attempt in $(seq 1 40); do
             if manifest="$(docker buildx imagetools inspect "${IMAGE}:${VERSION}" 2>/dev/null)"; then
               printf '%s\n' "${manifest}"
