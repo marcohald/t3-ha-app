@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.33 (2026-12-29)
+
+- ⚡ **OpenCode CLI bumped to 2.7.0** (previously 2.6.7).
+- Upstream highlights: Highlights
+
 ## 1.1.32 (2026-12-22)
 
 - ⚡ **OpenCode CLI bumped to 2.6.7** (previously 2.6.6).
